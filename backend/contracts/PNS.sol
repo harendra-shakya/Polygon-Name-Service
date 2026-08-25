@@ -6,7 +6,6 @@ import "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
 import "@openzeppelin/contracts/utils/Counters.sol";
 
 import {StringUtils} from "../libraries/StringUtils.sol";
-import "hardhat/console.sol";
 import "base64-sol/base64.sol";
 
 error PNS__AlreadyRegistered();
@@ -35,8 +34,11 @@ contract PNS is ERC721URIStorage {
     // tokenId -> domainName
     mapping(uint256 => string) public names;
 
-    ///////////////
-    // Modifiers //
+    event NameRegistered(string indexed name, address indexed owner, uint256 indexed tokenId, uint256 price);
+    event RecordSet(string indexed name, string record);
+
+    // domain -> token id, used to derive authorization from current NFT ownership
+    mapping(string => uint256) private s_nameToTokenId;
     ///////////////
 
     modifier OnlyOwner() {
@@ -53,11 +55,19 @@ contract PNS is ERC721URIStorage {
     constructor(string memory _tld) payable ERC721("Polygon Name Service", "PNS") {
         owner = payable(msg.sender);
         tld = _tld;
-        console.log("name service deployed", _tld);
     }
 
     function valid(string memory name) public pure returns (bool) {
-        return StringUtils.strlen(name) >= 3 && StringUtils.strlen(name) <= 10;
+        uint256 length = StringUtils.strlen(name);
+        if (length < 3 || length > 10) return false;
+        bytes memory value = bytes(name);
+        for (uint256 i = 0; i < value.length; i++) {
+            uint8 character = uint8(value[i]);
+            bool lowercase = character >= 0x61 && character <= 0x7A;
+            bool digit = character >= 0x30 && character <= 0x39;
+            if (!lowercase && !digit) return false;
+        }
+        return true;
     }
 
     function price(string memory name) public pure returns (uint256) {
@@ -83,19 +93,15 @@ contract PNS is ERC721URIStorage {
         }
 
         uint256 _price = price(name);
-        if (_price > msg.value) {
+        if (_price != msg.value) {
             revert PNS__PriceNotMet();
         }
-
-        console.log("Registered the domain", msg.sender);
 
         string memory _name = string(abi.encodePacked(name, tld));
         string memory finalSvg = string(abi.encodePacked(STARTING_SVG, _name, ENDING_SVG));
         uint256 tokenId = s_tokenId.current();
         uint256 length = StringUtils.strlen(name);
         string memory strLen = Strings.toString(length);
-
-        console.log("Registering %s on the contract with tokenID %d", name, tokenId);
 
         string memory json = Base64.encode(
             abi.encodePacked(
@@ -113,24 +119,23 @@ contract PNS is ERC721URIStorage {
             abi.encodePacked("data:application/json;base64,", json)
         );
 
-        console.log("\n--------------------------------------------------------");
-        console.log("Final tokenURI", finalTokenUri);
-        console.log("--------------------------------------------------------\n");
-
         _safeMint(msg.sender, tokenId);
         _setTokenURI(tokenId, finalTokenUri);
 
         domains[name] = msg.sender;
         names[tokenId] = name;
+        s_nameToTokenId[name] = tokenId;
         s_tokenId.increment();
+        emit NameRegistered(name, msg.sender, tokenId, _price);
     }
 
     function setRecord(string calldata name, string calldata record) public {
-        if (domains[name] != msg.sender) {
+        if (domains[name] == address(0) || ownerOf(s_nameToTokenId[name]) != msg.sender) {
             revert PNS__NotOwner();
         }
 
         records[name] = record;
+        emit RecordSet(name, record);
     }
 
     function withdraw() public OnlyOwner {
