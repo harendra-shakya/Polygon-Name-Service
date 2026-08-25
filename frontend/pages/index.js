@@ -17,14 +17,14 @@ export default function Home() {
     const dispatch = useNotification();
     const chainString = chainId ? parseInt(chainId).toString() : "31337";
     let contractAddress;
-    if (chainString === "80001") {
-        contractAddress = contractAddresses[chainString].PNS[0];
+    if (chainString === "80002" || chainString === "31337") {
+        contractAddress = contractAddresses[chainString]?.PNS?.[0] || null;
     }
 
     const fetchMints = async () => {
         try {
             const { ethereum } = window;
-            if (ethereum) {
+            if (ethereum && contractAddress) {
                 const provider = new ethers.providers.Web3Provider(ethereum);
                 const signer = provider.getSigner();
                 const contract = new ethers.Contract(contractAddress, pnsAbi, signer);
@@ -51,25 +51,21 @@ export default function Home() {
         }
     };
 
-    async function updateUI() {
-        fetchMints();
-    }
-
     useEffect(() => {
-        if (isWeb3Enabled) {
-            updateUI();
+        if (isWeb3Enabled && contractAddress) {
+            fetchMints();
         }
-    }, [isWeb3Enabled, mints]);
+    }, [isWeb3Enabled, contractAddress]);
 
     async function register() {
-        if (domainName.length < 3 && domainName.length < 11) {
+        if (domainName.length < 3 || domainName.length > 10) {
             alert("Domain name must be at least 3 characters long");
             return;
         }
 
         try {
             const { ethereum } = window;
-            if (ethereum) {
+            if (ethereum && contractAddress) {
                 const provider = new ethers.providers.Web3Provider(ethereum);
                 const signer = provider.getSigner();
                 const contract = new ethers.Contract(contractAddress, pnsAbi, signer);
@@ -117,7 +113,7 @@ export default function Home() {
         <div>
             {isWeb3Enabled ? (
                 <div>
-                    {parseInt(chainId) == 80001 ? (
+                    {contractAddress && (parseInt(chainId) == 80002 || parseInt(chainId) == 31337) ? (
                         <div>
                             <div className="pt-10 pl-8 space-y-6">
                                 <h2 className="font-semibold text-2xl text-gray-500">
@@ -176,7 +172,7 @@ export default function Home() {
                             </div>
                         </div>
                     ) : (
-                        <div>Please Connect to Polygon Mumbai</div>
+                        <div>Deploy PNS to Polygon Amoy before using this interface.</div>
                     )}
                 </div>
             ) : (
